@@ -2,7 +2,13 @@ pipeline {
     agent any
 
     tools {
+        // Must match the name in "Manage Jenkins" -> "Global Tool Configuration"
         nodejs 'Node18' 
+    }
+
+    environment {
+        // Keeps logs tidy
+        CI = 'true' 
     }
 
     stages {
@@ -12,29 +18,79 @@ pipeline {
             }
         }
 
-        stage('Build Backend') {
-            steps {
-                dir('backend') {
-                    sh 'npm install'
-                    sh 'npm run build'
-                    sh 'rm -rf node_modules' 
+        stage('Install Dependencies') {
+            parallel {
+                stage('Backend Install') {
+                    steps {
+                        dir('backend') {
+                            sh 'npm install'
+                        }
+                    }
+                }
+                stage('Frontend Install') {
+                    steps {
+                        dir('frontend') {
+                            sh 'npm install'
+                        }
+                    }
                 }
             }
         }
 
-        stage('Build Frontend') {
+        stage('Run Tests') {
             steps {
-                dir('frontend') {
-                    sh 'npm install'
-                    sh 'npm run build'
+                // Placeholder for tests. Uncomment when you have tests written.
+                echo "Skipping tests for now..."
+                // dir('backend') { sh 'npm test' }
+                // dir('frontend') { sh 'npm test' }
+            }
+        }
+
+        stage('Build Artifacts') {
+            parallel {
+                stage('Build Backend') {
+                    steps {
+                        dir('backend') {
+                            sh 'npm run build'
+                            // Prune dev dependencies to keep deployment light
+                            sh 'rm -rf node_modules'
+                        }
+                    }
+                }
+                stage('Build Frontend') {
+                    steps {
+                        dir('frontend') {
+                            sh 'npm run build'
+                        }
+                    }
                 }
             }
         }
 
-        stage('Deploy') {
+        stage('Deploy to Server') {
             steps {
-                sh "./scripts/deploy_local.sh ${env.BUILD_NUMBER} ${env.WORKSPACE}"
+                script {
+                    // Ensure scripts are executable
+                    sh 'chmod +x ./scripts/deploy.sh'
+                    sh 'chmod +x ./scripts/rollback.sh'
+                    
+                    // Run the deployment script
+                    // Arguments: BUILD_NUMBER (for backup naming), WORKSPACE (path to code)
+                    sh "./scripts/deploy.sh ${env.BUILD_NUMBER} ${env.WORKSPACE}"
+                }
             }
+        }
+    }
+
+    post {
+        always {
+            cleanWs() // Clean up workspace to save disk space
+        }
+        success {
+            echo "✅ Deployment of Build #${env.BUILD_NUMBER} Successful!"
+        }
+        failure {
+            echo "❌ Deployment Failed. Auto-rollback should have been triggered."
         }
     }
 }
